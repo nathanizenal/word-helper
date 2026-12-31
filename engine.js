@@ -1,0 +1,246 @@
+/* Word 頁面助手：核心邏輯（不碰畫面） */
+(function (root) {
+  const SEC = "SectionNext";
+  const clean = t => (t || "").replace(/[\s\u0000-\u001f\u00a0\u3000]/g, "");
+  const isBlank = t => clean(t) === "";
+  class Stop extends Error {}
+
+  function support() {
+    const ok = v => Office.context.requirements.isSetSupported("WordApiDesktop", v);
+    return { pages: ok("1.2") && ok("1.3") };
+  }
+
+  /* 讀出每一頁、每一節的狀態 */
+  async function scan(ctx) {
+    const pages = ctx.document.activeWindow.activePane.pages;
+    pages.load("items/index,items/width,items/height");
+    const secs = ctx.document.sections;
+    secs.load("items");
+    await ctx.sync();
+    const pr = pages.items.map(p => { const r = p.getRange(); r.load("text"); return r; });
+    const st = secs.items.map(s => { const p = s.body.getRange("Start").pages.getFirst(); p.load("index"); return p; });
+    secs.items.forEach(s => s.pageSetup.load("orientation,pageWidth,pageHeight,topMargin,bottomMargin,leftMargin,rightMargin,sectionStart"));
+    await ctx.sync();
+    const total = pages.items.length;
+    const sections = secs.items.map((s, i) => {
+      const u = s.pageSetup;
+      return { i, start: st[i].index, cont: i > 0 && u.sectionStart === "Continuous", orientation: u.orientation,
+        w: u.pageWidth, h: u.pageHeight, top: u.topMargin, bottom: u.bottomMargin, left: u.leftMargin, right: u.rightMargin };
+    });
+    sections.forEach((s, i) => {
+      const n = sections[i + 1];
+      s.end = Math.max(s.start, !n ? total : n.cont ? n.start : n.start - 1);
+    });
+    const out = pages.items.map((p, k) => ({
+      n: k + 1, w: p.width, h: p.height, text: pr[k].text || "",
+      secs: sections.filter(s => s.start <= k + 1 && s.end >= k + 1).map(s => s.i), blank: false
+    }));
+    const cand = out.filter(p => isBlank(p.text)).map(p => {
+      const r = pr[p.n - 1];
+      r.inlinePictures.load("items"); r.shapes.load("items"); r.tables.load("items");
+      return [p, r];
+    });
+    if (cand.length) {
+      await ctx.sync();
+      cand.forEach(([p, r]) => { p.blank = !r.inlinePictures.items.length && !r.shapes.items.length && !r.tables.items.length; });
+    }
+    return { total, pages: out, sections };
+  }
+
+  async function pageObj(ctx, n) {
+    const c = ctx.document.activeWindow.activePane.pages;
+    c.load("items"); await ctx.sync();
+    if (!c.items[n - 1]) throw new Stop("找不到第 " + n + " 頁，請先按「重新讀取」。");
+    return c.items[n - 1];
+  }
+
+  /* 第 n 頁的開頭段落。跨頁的段落算在它結束的那一頁，這樣永遠不會把一段切成兩半。 */
+  async function anchor(ctx, n) {
+    const p = (await pageObj(ctx, n)).getRange().paragraphs.getFirst();
+    p.load("text,tableNestingLevel,uniqueLocalId");
+    const sp = p.getRange("Start").pages.getFirst(); sp.load("index");
+    await ctx.sync();
+    if (p.tableNestingLevel > 1) throw new Stop("第 " + n + " 頁開頭是巢狀表格，無法安全切開。");
+    if (p.tableNestingLevel === 1) {
+      const t = p.parentTable;
+      const tp = t.getRange("Start").pages.getFirst(); tp.load("index");
+      const prev = t.getParagraphBeforeOrNullObject(); prev.load("text");
+      await ctx.sync();
+      if (tp.index < n) throw new Stop("有一個表格從第 " + tp.index + " 頁跨到第 " + n + " 頁，從中間切開會弄壞表格。請先讓表格完整落在同一頁，或把它拆成兩個表格。");
+      if (prev.isNullObject) throw new Stop("這個表格前面沒有段落，無法插入分隔。請在表格前按一次 Enter 再試。");
+      return { id: p.uniqueLocalId, moved: false, put: kind => prev.insertBreak(kind, "After") };
+    }
+    return { id: p.uniqueLocalId, moved: sp.index < n, put: kind => p.insertBreak(kind, "Before") };
+  }
+
+  function soloSection(s, n) {
+    const pg = s.pages[n - 1];
+    if (!pg) throw new Stop("請先選一頁。");
+    if (pg.secs.length !== 1) throw new Stop("這一頁裡有「連續分節」（同一頁混用多種版面，例如分欄），自動處理容易弄亂，請手動調整。");
+    return s.sections[pg.secs[0]];
+  }
+
+  /* 讓第 n 頁自成一節，回傳新的節序號 */
+  async function isolate(ctx, n, s) {
+    s = s || await scan(ctx);
+    const sec = soloSection(s, n);
+    const needStart = sec.start < n, needEnd = sec.end > n;
+    if (!needStart && !needEnd) return { sec: sec.i, already: true };
+    if (needEnd) soloSection(s, n + 1);
+    const a = needStart ? await anchor(ctx, n) : null;
+    const b = needEnd ? await anchor(ctx, n + 1) : null;
+    if (b && b.moved) {
+      const f = (await pageObj(ctx, n)).getRange().paragraphs.getFirst(); f.load("uniqueLocalId"); await ctx.sync();
+      if (f.uniqueLocalId === b.id) throw new Stop("第 " + n + " 頁整頁都是同一個跨頁段落，切開會把句子斷成兩段。請先在想分開的地方按 Enter。");
+    }
+    if (b) b.put(SEC);
+    if (a) a.put(SEC);
+    await ctx.sync();
+    // 分節符號本身佔一行，前一頁剛好滿版時會擠出空白頁，順手收掉
+    const old = s.pages.filter(p => p.blank).length;
+    for (let k = 0; k < 2; k++) {
+      const t = await scan(ctx), bl = t.pages.filter(p => p.blank);
+      const hit = bl.length > old && bl.reverse().find(p => p.n >= n && p.n <= n + 3);
+      if (!hit) break;
+      try { await removeBlank(ctx, hit.n); } catch (e) { if (e instanceof Stop) break; throw e; }
+    }
+    return { sec: sec.i + (needStart ? 1 : 0), already: false };
+  }
+
+  /* 改版面。scope: page = 只改這頁；layout = 整個版面 */
+  async function setLayout(ctx, n, scope, v) {
+    const s = await scan(ctx);
+    const idx = scope === "page" ? (await isolate(ctx, n, s)).sec : soloSection(s, n).i;
+    const secs = ctx.document.sections; secs.load("items"); await ctx.sync();
+    const u = secs.items[idx].pageSetup;
+    if (v.orientation) { u.orientation = v.orientation; await ctx.sync(); }
+    ["topMargin", "bottomMargin", "leftMargin", "rightMargin"].forEach(k => { if (v[k] != null) u[k] = v[k]; });
+    await ctx.sync();
+  }
+
+  /* 固定下一頁的開頭：這頁再怎麼增刪，下一頁都從同一段開始 */
+  async function pinNext(ctx, n) {
+    const s = await scan(ctx);
+    if (n >= s.total) throw new Stop("這是最後一頁，後面沒有頁面需要固定。");
+    const last = s.sections[Math.max(...s.pages[n - 1].secs)];
+    if (last.end === n || /\f\s*$/.test(s.pages[n - 1].text)) return { already: true };
+    (await anchor(ctx, n + 1)).put("Page");
+    await ctx.sync();
+    return { already: false };
+  }
+
+  async function removeBlank(ctx, n) {
+    const s = await scan(ctx);
+    const pg = s.pages[n - 1];
+    if (!pg || !pg.blank) throw new Stop("第 " + n + " 頁已經不是空白頁，請重新檢查。");
+    const sec = soloSection(s, n);
+    const keepLast = sec.end === n;             // 節的最後一段帶著版面設定，刪掉會弄亂前一節
+    const ps = (await pageObj(ctx, n)).getRange().paragraphs;
+    ps.load("items/text,items/tableNestingLevel"); await ctx.sync();
+    if (ps.items.some(p => !isBlank(p.text) || p.tableNestingLevel > 0))
+      throw new Stop("這個空白頁連著前一頁的文字，自動刪除可能刪到內容。請把游標放在空白頁最上方，按 Backspace。");
+    const items = ps.items.slice();
+    if (keepLast) {
+      const p = items.pop();
+      if (p) { p.font.size = 1; p.spaceBefore = 0; p.spaceAfter = 0; p.lineSpacing = 1; }
+    }
+    items.reverse().forEach(p => p.delete());
+    await ctx.sync();
+  }
+
+  /* 找出會造成亂跳的原因 */
+  async function inspect(ctx) {
+    const s = await scan(ctx), out = [];
+    s.pages.filter(p => p.blank).forEach(p => out.push({ type: "blank", page: p.n }));
+    const body = ctx.document.body;
+    const ps = body.paragraphs; ps.load("items/text,items/tableNestingLevel");
+    const tb = body.tables; tb.load("items/rowCount,items/headerRowCount");
+    const sh = body.shapes; sh.load("items/id,items/name,items/type,items/textWrap/type");
+    await ctx.sync();
+    const at = r => { const p = r.pages.getFirst(); p.load("index"); return p; };
+    // 連按 Enter 換頁
+    const runs = []; let a = -1;
+    ps.items.forEach((p, i) => {
+      const e = isBlank(p.text) && p.tableNestingLevel === 0;
+      if (e && a < 0) a = i;
+      if (!e && a >= 0) { if (a > 0 && i - a >= 3) runs.push([a, i]); a = -1; }
+    });
+    const rp = runs.map(([x, y]) => {
+      const seg = ps.items.slice(x, y);
+      seg.forEach(p => { p.inlinePictures.load("items"); p.shapes.load("items"); });
+      return [at(ps.items[x - 1].getRange("End")), at(ps.items[y].getRange("Start")), seg];
+    });
+    const tp = tb.items.map(t => [at(t.getRange("Start")), at(t.getRange("End"))]);
+    await ctx.sync();
+    runs.forEach(([x, y], k) => {
+      const [f, t, seg] = rp[k];
+      if (t.index <= f.index) return;
+      if (seg.some(p => p.inlinePictures.items.length || p.shapes.items.length)) return;
+      if (s.sections.some(q => q.i > 0 && q.start >= f.index && q.start <= t.index)) return;
+      if (ps.items[y].tableNestingLevel > 0) return;
+      out.push({ type: "enter", page: f.index, from: x, to: y, count: y - x });
+    });
+    tb.items.forEach((t, i) => {
+      if (tp[i][1].index > tp[i][0].index && !t.headerRowCount && t.rowCount > 1)
+        out.push({ type: "table", page: tp[i][0].index, to: tp[i][1].index, index: i });
+    });
+    sh.items.forEach(q => {
+      if (q.type === "Picture" && q.textWrap.type !== "Inline") out.push({ type: "float", id: q.id, name: q.name });
+    });
+    return { scan: s, issues: out };
+  }
+
+  async function fix(ctx, it) {
+    if (it.type === "blank") return removeBlank(ctx, it.page);
+    const body = ctx.document.body;
+    if (it.type === "enter") {
+      const ps = body.paragraphs; ps.load("items/text"); await ctx.sync();
+      const seg = ps.items.slice(it.from, it.to);
+      if (seg.length !== it.count || seg.some(p => !isBlank(p.text)) || !ps.items[it.to] || isBlank(ps.items[it.to].text))
+        throw new Stop("文件在檢查後改過了，請重新檢查一次。");
+      ps.items[it.to].insertBreak("Page", "Before");
+      seg.reverse().forEach(p => p.delete());
+      return ctx.sync();
+    }
+    if (it.type === "table") {
+      const t = body.tables; t.load("items/headerRowCount"); await ctx.sync();
+      if (!t.items[it.index]) throw new Stop("文件在檢查後改過了，請重新檢查一次。");
+      t.items[it.index].headerRowCount = 1;
+      return ctx.sync();
+    }
+    const q = await shapeById(ctx, it.id);
+    q.textWrap.type = "Inline";
+    return ctx.sync();
+  }
+  async function shapeById(ctx, id) {
+    const c = ctx.document.body.shapes; c.load("items/id"); await ctx.sync();
+    const q = c.items.find(x => x.id === id);
+    if (!q) throw new Stop("找不到這張圖，請重新檢查一次。");
+    return q;
+  }
+  async function locate(ctx, it) {
+    if (it.type === "float") (await shapeById(ctx, it.id)).select();
+    else (await pageObj(ctx, it.page)).getRange("Start").select("Start");
+    await ctx.sync();
+  }
+
+  /* 比對前後兩次掃描，用白話說明影響 */
+  function compare(b, a, edited) {
+    const sig = p => clean(p.text), B = b.pages.map(sig), A = a.pages.map(sig), d = A.length - B.length;
+    let head = 0; while (head < B.length && head < A.length && B[head] === A[head] && b.pages[head].w === a.pages[head].w) head++;
+    let tail = 0; while (tail < B.length - head && tail < A.length - head && B[B.length - 1 - tail] === A[A.length - 1 - tail]) tail++;
+    const from = head + 1, to = A.length - tail;
+    const res = { delta: d, from, to, level: "ok", text: "" };
+    if (head === B.length && !d) { res.text = "每一頁的內容都沒有移動。"; return res; }
+    const span = to < from ? "" : from === to ? "第 " + from + " 頁" : "第 " + from + "–" + to + " 頁";
+    const rest = tail ? (d ? "後面的內容沒變，只是頁碼" + (d > 0 ? "往後 " + d : "往前 " + -d) + " 頁。" : "其他頁都沒有動。") : "";
+    const others = to - from + 1 - (edited >= from && edited <= to ? 1 : 0);
+    if (!span) { res.level = d ? "warn" : "ok"; res.text = d ? "少了 " + -d + " 頁。" + rest : "其他頁都沒有動。"; return res; }
+    if (!d && (edited ? others <= 0 : from === to)) { res.text = "只有" + span + "改變，其他頁都沒有動。"; return res; }
+    res.level = "warn";
+    res.text = span + "的內容有變動" + (d > 0 ? "，多出 " + d + " 頁" : d < 0 ? "，少了 " + -d + " 頁" : "") + "。" + rest;
+    return res;
+  }
+
+  root.Engine = { support, scan, isolate, setLayout, pinNext, inspect, fix, locate, compare, isBlank, Stop, pageObj };
+})(typeof window !== "undefined" ? window : globalThis);

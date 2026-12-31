@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Word 頁面助手</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>
+:root{--bg:#f4f4f2;--panel:#fff;--ink:#24282b;--sub:#5d656a;--line:#d5d8d8;--act:#1f5f8b;--warn:#8a4b00;--warnbg:#fff1dc;--okbg:#e4f1e8;--ok:#1d5a34}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "Microsoft JhengHei UI","PingFang TC",system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:4px;padding:6px 10px}
+button:hover:not(:disabled){border-color:var(--act)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--act);outline-offset:1px}
+button:disabled{opacity:.5;cursor:default}
+.pri{background:var(--act);border-color:var(--act);color:#fff}
+nav{position:sticky;top:0;z-index:3;display:flex;background:var(--panel);border-bottom:1px solid var(--line)}
+nav button{flex:1;border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 4px 7px;background:none}
+nav button[aria-selected=true]{border-color:var(--act);font-weight:700}
+main{padding:12px 12px 24px}
+[hidden]{display:none!important}
+#msg{margin:12px 12px 0;padding:9px 11px;border-radius:4px;background:var(--okbg);color:var(--ok);white-space:pre-line}
+#msg.warn{background:var(--warnbg);color:var(--warn)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>.grow{flex:1}
+.sub{color:var(--sub);font-size:13px}
+.sec{margin-top:14px}
+.sech{display:flex;gap:8px;align-items:baseline;border-left:5px solid var(--c);padding-left:8px;margin-bottom:8px}
+.pages{display:flex;flex-wrap:wrap;gap:10px}
+.pg{padding:0;border:0;background:none;width:66px;text-align:center}
+.sheet{display:block;margin:0 auto 3px;background:#fff;border:1px solid var(--line);border-top:4px solid var(--c);overflow:hidden;font-size:8px;line-height:1.35;text-align:left;padding:4px;color:#555;word-break:break-all}
+.pg[aria-pressed=true] .sheet{outline:3px solid var(--act);outline-offset:1px}
+.pg[aria-pressed=true]{font-weight:700}
+.blank .sheet{border-style:dashed;border-top-style:solid}
+#act{position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:11px 12px}
+#act h2,h2{font-size:15px;margin:0 0 6px}
+.seg{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden;margin:8px 0}
+.seg button{flex:1;border:0;border-radius:0;padding:6px 4px}
+.seg button[aria-pressed=true]{background:#dce9f2;font-weight:700}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:11px;margin-top:10px}
+.card p{margin:3px 0 8px}
+label.f{display:grid;grid-template-columns:1fr 78px 30px;gap:6px;align-items:center;margin:6px 0}
+label.f input{width:100%;padding:4px 6px;border:1px solid #aab0b2;border-radius:4px;background:#fff}
+.m{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.m label.f{grid-template-columns:auto 1fr}
+ul{margin:4px 0 0;padding-left:20px}
+.busy{opacity:.6;pointer-events:none}
+</style></head><body>
+<nav role="tablist"><button role="tab" data-t="pages" aria-selected="true">頁面</button><button role="tab" data-t="para" aria-selected="false">段落</button><button role="tab" data-t="check" aria-selected="false">檢查</button></nav>
+<div id="msg" role="status" hidden></div>
+<main>
+<section id="t-pages">
+  <div id="old" class="card" hidden><h2>這台 Word 只能用基本功能</h2><p>頁面面板需要 Microsoft 365 訂閱版（Windows 2507 版或 Mac 16.99 以後）。先試著更新 Word。買斷版沒有這項功能，但「段落」分頁仍可使用。</p>
+  <p>你也可以把游標放在某段，讓那段起成為新版面：</p><button id="cutHere">從這段開始分出新版面</button></div>
+  <div id="full">
+    <div class="row"><button id="reload">重新讀取</button><label class="grow"><input type="checkbox" id="watch"> 編輯時提醒我影響了哪些頁</label></div>
+    <div id="map"></div>
+  </div>
+</section>
+<section id="t-para" hidden><div id="para"><p class="sub">把游標放在文件裡的任一段。</p></div></section>
+<section id="t-check" hidden><button class="pri" id="run">檢查整份文件</button><p class="sub">找出空白頁、用 Enter 硬推換頁、會亂跳的圖片和跨頁表格。檢查不會更動文件。</p><div id="issues"></div></section>
+</main>
+<div id="act" hidden></div>
+<script src="engine.js"></script><script src="app.js"></script>
+</body></html>
