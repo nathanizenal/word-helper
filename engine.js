@@ -323,5 +323,79 @@
     await ctx.sync();
   }
 
-  root.Engine = { fold, pageStyles, mark, support, scan, isolate, setLayout, pinNext, inspect, fix, locate, compare, isBlank, Stop, pageObj };
+  /* ---- 分頁／分節符號位置 ---- */
+  async function breaks(ctx, s) {
+    const f = ctx.document.body.search("^m"); f.load("items"); await ctx.sync();
+    const at = f.items.map(r => { const p = r.pages.getFirst(); p.load("index"); return p; });
+    await ctx.sync();
+    s.breakCount = f.items.length;
+    s.pages.forEach(p => { p.marks = []; });
+    at.forEach((p, k) => { const g = s.pages[p.index - 1]; if (g) g.marks.push({ t: "page", k }); });
+    s.sections.slice(0, -1).forEach((q, i) => s.pages[q.end - 1].marks.push({ t: s.sections[i + 1].cont ? "cont" : "sec", k: i }));
+  }
+  async function gotoBreak(ctx, s, t, k) {
+    const old = new Stop("文件改過了，請先按「重新讀取」。");
+    if (t === "page") {
+      const f = ctx.document.body.search("^m"); f.load("items"); await ctx.sync();
+      if (f.items.length !== s.breakCount) throw old;
+      f.items[k].select("Start");                 // 只放游標、不選取，避免誤刪符號
+    } else {
+      const c = ctx.document.sections; c.load("items"); await ctx.sync();
+      if (c.items.length !== s.sections.length) throw old;
+      c.items[k].body.paragraphs.getLast().getRange("End").select("End");
+    }
+    await ctx.sync();
+  }
+
+  /* ---- 版面備註：文字存在自訂 XML，用隱藏書籤對應版面 ---- */
+  const NS = "urn:word-page-helper:notes", BM = /^_PHN/i;
+  async function readNotes(ctx) {
+    const part = ctx.document.customXmlParts.getByNamespace(NS).getOnlyItemOrNullObject(); part.load("id"); await ctx.sync();
+    const map = {};
+    if (part.isNullObject) return { part: null, map };
+    const x = part.getXml(); await ctx.sync();
+    const d = new DOMParser().parseFromString(x.value, "text/xml");
+    [...d.getElementsByTagNameNS(NS, "n")].forEach(n => { map[n.getAttribute("id")] = n.textContent; });
+    return { part, map };
+  }
+  async function writeNotes(ctx, part, map) {
+    const ids = Object.keys(map);
+    if (!ids.length) { if (part) part.delete(); return ctx.sync(); }
+    const d = document.implementation.createDocument(NS, "notes", null);
+    ids.forEach(id => { const n = d.createElementNS(NS, "n"); n.setAttribute("id", id); n.textContent = map[id]; d.documentElement.appendChild(n); });
+    const x = new XMLSerializer().serializeToString(d);
+    if (part) part.setXml(x); else ctx.document.customXmlParts.add(x);
+    return ctx.sync();
+  }
+  async function notes(ctx, s) {
+    const { map } = await readNotes(ctx), left = new Set(Object.keys(map));
+    s.sections.forEach(q => { q.notes = []; q.note = ""; }); s.orphans = [];
+    if (!left.size) return;
+    const c = ctx.document.sections; c.load("items"); await ctx.sync();
+    const b = c.items.map(q => q.body.getRange().getBookmarks(true, false)); await ctx.sync();
+    b.forEach((r, i) => {
+      const q = s.sections[i]; if (!q) return;
+      q.notes = r.value.filter(n => BM.test(n) && left.has(n)); q.notes.forEach(n => left.delete(n));
+      q.note = q.notes.map(n => map[n]).join("；");
+    });
+    s.orphans = [...left].map(id => ({ id, text: map[id] }));
+  }
+  async function setNote(ctx, s, i, text) {
+    const c = ctx.document.sections; c.load("items"); await ctx.sync();
+    if (c.items.length !== s.sections.length) throw new Stop("文件改過了，請先按「重新讀取」，再加備註。");
+    const { part, map } = await readNotes(ctx), ids = s.sections[i].notes.slice();
+    let id = ids.shift();
+    if (text && !id) {
+      id = "_PHN" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
+      c.items[i].body.paragraphs.getFirst().getRange("Content").insertBookmark(id); await ctx.sync();
+    }
+    const kill = ids; if (text) map[id] = text; else if (id) kill.push(id);
+    kill.forEach(k => { delete map[k]; ctx.document.deleteBookmark(k); });
+    await writeNotes(ctx, part, map);
+  }
+  async function dropNote(ctx, id) { const { part, map } = await readNotes(ctx); delete map[id]; await writeNotes(ctx, part, map); }
+
+  async function cursorPage(ctx) { const p = ctx.document.getSelection().pages.getFirst(); p.load("index"); await ctx.sync(); return p.index; }
+
+  root.Engine = { breaks, gotoBreak, notes, setNote, dropNote, cursorPage, fold, pageStyles, mark, support, scan, isolate, setLayout, pinNext, inspect, fix, locate, compare, isBlank, Stop, pageObj };
 })(typeof window !== "undefined" ? window : globalThis);
