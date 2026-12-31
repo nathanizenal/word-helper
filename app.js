@@ -5,7 +5,7 @@ const COL = ["#6b3fa0", "#b37a00", "#9a63cc", "#8a6400", "#43257a", "#c98a00", "
 const SZ = { s: [44, 30], m: [64, 60], l: [118, 260], x: [320, 1600] };
 const CM = 28.3465, cm = pt => Math.round(pt / CM * 100) / 100;
 const UNDO = /Mac/.test(navigator.platform) ? "Cmd+Z" : "Ctrl+Z";
-const VER = "1.5.1";
+const VER = "1.5.2";
 /* 圖示：每個功能一個，線條風格一致 */
 const IC = {
   pages: '<rect x="3" y="3" width="9" height="12"/><path d="M8 18h9V7"/>', para: '<path d="M3 4h14M7 8h10M3 12h14M3 16h9"/>', style: '<path d="M4 16 9 4l5 12M6 12h6M15 16h3"/>', check: '<circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/>',
@@ -39,7 +39,7 @@ async function go(fn, quiet) {
 /* ---------- 頁面 ---------- */
 function drawMap() {
   const s = S.scan; if (!s) return;
-  const seen = {};
+  const seen = {}, wide = Math.max(120, Math.min(300, $("#top").clientWidth - 2.2 * S.fs - 30));   // 特大：配合面板寬度，右側留給分頁分節圖示
   $("#map").innerHTML = s.sections.map(q => {
     const mine = s.pages.filter(p => p.secs[0] === q.i);
     // 用版面開頭的文字記住摺疊狀態，前面新增版面時才不會錯位
@@ -47,7 +47,7 @@ function drawMap() {
     const shut = S.shut.has(q.key);
     return `<div class="sec" data-sec="${q.i}" style="--c:${COL[q.i % COL.length]}"><div class="sech"><button class="tw" data-tw="${q.i}" aria-expanded="${!shut}" title="${shut ? "展開" : "摺疊"}這個版面">${ic(shut ? "twr" : "twd")}<b>版面 ${letter(q.i)}</b></button><span class="sub">${span(q)}・${q.orientation === "Landscape" ? "橫式" : "直式"}${q.cont ? "・與前一版面同頁" : ""}</span>${noteBtn(q)}</div><div class="pages"${shut ? " hidden" : ""}>` +
       mine.map(p => {
-        const [px, len] = SZ[S.size], k = Math.min(px / Math.max(p.w, p.h), 225 / p.w), t = p.text.replace(/\s+/g, " ").trim().slice(0, len);
+        const [px, len] = SZ[S.size], k = Math.min(px / Math.max(p.w, p.h), wide / p.w), t = p.text.replace(/\s+/g, " ").trim().slice(0, len);
         return `<div class="pgw"><button class="pg${p.blank ? " blank" : ""}" data-n="${p.n}" aria-pressed="${p.n === S.sel}" aria-label="第 ${p.n} 頁"><span class="sheet" style="width:${p.w * k | 0}px;height:${p.h * k | 0}px">${p.blank ? "空白頁" : esc(t)}</span>${p.n}</button><span class="mk">${(p.marks || []).map(m => `<button data-mt="${m.t}" data-mk="${m.k}" title="${MK[m.t]}，點一下跳過去" aria-label="第 ${p.n} 頁的${MK[m.t]}">${ic("m" + m.t)}</button>`).join("")}</span></div>`;
       }).join("") + "</div></div>";
   }).join("") + (s.orphans || []).map(o => `<div class="card"><b>找不到版面的備註</b><p>${esc(o.text)}</p><p class="sub">原本所在的段落已被刪除。</p><button data-drop="${o.id}">${ic("no")}刪除這則備註</button></div>`).join("");
@@ -319,7 +319,8 @@ $("#fs").onclick = e => { const b = e.target.closest("button"); if (b) setFs(S.f
 let fs0 = 10; try { fs0 = +localStorage.getItem("ph-fs") || 10; } catch (e) { /* 同上 */ }
 setFs(fs0);
 let sz0 = "m"; try { sz0 = localStorage.getItem("ph-size") || "m"; } catch (e) { /* 同上 */ }
-setSize(sz0); $("#ver").textContent = "版本 " + VER;
+setSize(sz0);
+let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (S.size === "x" && !S.noting) drawMap(); }, 200); }); $("#ver").textContent = "版本 " + VER;
 document.querySelectorAll("[data-ic]").forEach(x => x.insertAdjacentHTML("afterbegin", ic(x.dataset.ic)));
 
 /* ---------- 啟動 ---------- */
