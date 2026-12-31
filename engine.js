@@ -7,7 +7,7 @@
 
   function support() {
     const ok = v => Office.context.requirements.isSetSupported("WordApiDesktop", v);
-    return { pages: ok("1.2") && ok("1.3") };
+    return { pages: ok("1.2") && ok("1.3"), fold: ok("1.4") };
   }
 
   /* 讀出每一頁、每一節的狀態 */
@@ -139,13 +139,29 @@
     ps.load("items/text,items/tableNestingLevel"); await ctx.sync();
     if (ps.items.some(p => !isBlank(p.text) || p.tableNestingLevel > 0))
       throw new Stop("這個空白頁連著前一頁的文字，自動刪除可能刪到內容。請把游標放在空白頁最上方，按 Backspace。");
-    const items = ps.items.slice();
-    if (keepLast) {
-      const p = items.pop();
-      if (p) { p.font.size = 1; p.spaceBefore = 0; p.spaceAfter = 0; p.lineSpacing = 1; }
-    }
+    const items = ps.items.slice(), last = items[items.length - 1];
+    if (!last) throw new Stop("第 " + n + " 頁沒有可清除的段落。");
+    const docEnd = n === s.total;
+    const prev = items[0].getPreviousOrNullObject(); prev.load("tableNestingLevel"); await ctx.sync();
+    if (keepLast && !docEnd) items.pop();
+    // 文件結尾若緊接在表格後面，Word 規定要留一個段落，不能刪
+    if (docEnd && (prev.isNullObject || prev.tableNestingLevel > 0)) items.pop();
     items.reverse().forEach(p => p.delete());
     await ctx.sync();
+    const gone = async () => { const t = await scan(ctx); return t.pages.filter(p => p.blank).length < s.pages.filter(p => p.blank).length; };
+    if (await gone()) return;
+    // 刪不掉的那一段縮到最小，並收掉前一段的段後間距
+    const rest = (await pageObj(ctx, n)).getRange().paragraphs;
+    rest.load("items/text,items/tableNestingLevel"); await ctx.sync();
+    if (rest.items.length && rest.items.every(p => isBlank(p.text) && !p.tableNestingLevel)) {
+      const q = rest.items[rest.items.length - 1];
+      q.font.size = 1; q.spaceBefore = 0; q.spaceAfter = 0; q.lineSpacing = 1;
+      const z = q.getPreviousOrNullObject(); z.load("tableNestingLevel"); await ctx.sync();
+      if (!z.isNullObject && !z.tableNestingLevel) z.spaceAfter = 0;
+      await ctx.sync();
+      if (await gone()) return;
+    }
+    throw new Stop("第 " + n + " 頁沒有清掉：前一頁已經全滿，放不下最後的分隔符號。把前一頁刪掉一行字，空白頁就會消失。");
   }
 
   /* 找出會造成亂跳的原因 */
@@ -231,7 +247,7 @@
     let tail = 0; while (tail < B.length - head && tail < A.length - head && B[B.length - 1 - tail] === A[A.length - 1 - tail]) tail++;
     const from = head + 1, to = A.length - tail;
     const res = { delta: d, from, to, level: "ok", text: "" };
-    if (head === B.length && !d) { res.text = "每一頁的內容都沒有移動。"; return res; }
+    if (head === B.length && !d) { res.same = true; res.text = "每一頁的內容都沒有移動。"; return res; }
     const span = to < from ? "" : from === to ? "第 " + from + " 頁" : "第 " + from + "–" + to + " 頁";
     const rest = tail ? (d ? "後面的內容沒變，只是頁碼" + (d > 0 ? "往後 " + d : "往前 " + -d) + " 頁。" : "其他頁都沒有動。") : "";
     const others = to - from + 1 - (edited >= from && edited <= to ? 1 : 0);
@@ -242,5 +258,54 @@
     return res;
   }
 
-  root.Engine = { support, scan, isolate, setLayout, pinNext, inspect, fix, locate, compare, isBlank, Stop, pageObj };
+  /* 收合標題。mode: open 全部展開｜shut 全部收合｜here 只留游標所在章節 */
+  async function fold(ctx, mode) {
+    const view = ctx.document.activeWindow.view;
+    if (mode === "open") { view.expandAllHeadings(); return ctx.sync(); }
+    const ps = ctx.document.body.paragraphs; ps.load("items/outlineLevel,items/text");
+    const sel = ctx.document.getSelection(); sel.track();
+    const cur = sel.paragraphs.getFirst(); cur.load("outlineLevel,tableNestingLevel");
+    const next = cur.getNextOrNullObject(); next.load("outlineLevel"); next.track();
+    await ctx.sync();
+    const head = p => p.outlineLevel >= 1 && p.outlineLevel <= 9;
+    if (!ps.items.some(p => head(p) && !isBlank(p.text)))
+      throw new Stop("這份文件沒有使用「標題」樣式，Word 不知道章節從哪裡開始，所以無法收合。請先把章節名稱套用「標題 1」「標題 2」等樣式。");
+    view.collapseAllHeadings(); await ctx.sync();
+    if (mode === "here") {
+      // 選取被收合的內文時，Word 會自動展開它所在的章節
+      if (head(cur) && !next.isNullObject && !head(next)) { next.select("Start"); await ctx.sync(); }
+      sel.select(); await ctx.sync();
+    }
+    sel.untrack(); next.untrack(); await ctx.sync();
+  }
+
+  /* 游標所在頁面用到的段落樣式 */
+  async function pageStyles(ctx) {
+    const sel = ctx.document.getSelection();
+    const cur = sel.paragraphs.getFirst(); cur.load("style");
+    const pg = sel.pages.getFirst(); pg.load("index");
+    const ps = pg.getRange().paragraphs;
+    ps.load("items/style,items/text,items/tableNestingLevel,items/font/name,items/font/size");
+    await ctx.sync();
+    const map = new Map();
+    ps.items.forEach(p => {
+      const k = p.style || "";
+      if (!map.has(k)) map.set(k, { name: k, count: 0, sample: "", font: p.font.name, size: p.font.size, table: true });
+      const q = map.get(k); q.count++;
+      if (!q.sample && !isBlank(p.text)) q.sample = p.text.trim().slice(0, 24);
+      if (p.font.name !== q.font) q.font = ""; if (p.font.size !== q.size) q.size = 0;
+      if (!p.tableNestingLevel) q.table = false;
+    });
+    return { page: pg.index, current: cur.style || "", list: [...map.values()] };
+  }
+  /* 在文件上暫時標示某樣式（不寫入文件）；name 為 null 時只清除 */
+  async function mark(ctx, page, name) {
+    ctx.document.body.getRange().removeHighlight(); await ctx.sync();
+    if (name === null) return;
+    const ps = (await pageObj(ctx, page)).getRange().paragraphs; ps.load("items/style"); await ctx.sync();
+    ps.items.filter(p => (p.style || "") === name).forEach(p => p.getRange("Content").highlight());
+    await ctx.sync();
+  }
+
+  root.Engine = { fold, pageStyles, mark, support, scan, isolate, setLayout, pinNext, inspect, fix, locate, compare, isBlank, Stop, pageObj };
 })(typeof window !== "undefined" ? window : globalThis);

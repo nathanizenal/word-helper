@@ -3,12 +3,24 @@ const $ = s => document.querySelector(s), E = Engine;
 const COL = ["#2f7fb5", "#c4632d", "#4c8a4a", "#8a5aa8", "#b08a12", "#b0436a", "#3d8c8c", "#6b6f73"];
 const CM = 28.3465, cm = pt => Math.round(pt / CM * 100) / 100;
 const UNDO = /Mac/.test(navigator.platform) ? "Cmd+Z" : "Ctrl+Z";
-const S = { full: false, scan: null, base: null, sel: 0, scope: "page", tab: "pages", busy: false, ask: false, margin: false, handlers: [], timer: 0 };
+const VER = "1.2";
+/* 圖示：每個功能一個，線條風格一致 */
+const IC = {
+  pages: '<rect x="3" y="3" width="9" height="12"/><path d="M8 18h9V7"/>', para: '<path d="M3 4h14M7 8h10M3 12h14M3 16h9"/>', style: '<path d="M4 16 9 4l5 12M6 12h6M15 16h3"/>', check: '<circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/>',
+  reload: '<path d="M16 10a6 6 0 1 1-2-4.5M16 3v3.5h-3.5"/>', open: '<path d="M3 6h7L6.5 11z" fill="currentColor"/><path d="M12 8h5M6.500 14H17M6.500 17H17"/>', shut: '<path d="M4 3v7l5-3.500z" fill="currentColor"/><path d="M12 6.500h5"/><path d="M4 12v6l4.500-3z" fill="currentColor"/><path d="M12 15h5"/>', here: '<path d="M4 2.500v5l3.500-2.500z" fill="currentColor"/><path d="M10 5h7"/><path d="M3 10h5l-2.500 3.500z" fill="currentColor"/><path d="M10 11h7M10 14h7M10 17h5"/>',
+  land: '<rect x="2.500" y="5" width="15" height="10"/><path d="m11 8 2.500 2-2.500 2M6 10h7"/>', port: '<rect x="5" y="2.500" width="10" height="15"/><path d="m8 11 2 2.500 2-2.500M10 6v7"/>', margin: '<rect x="3" y="2.500" width="14" height="15"/><path d="M6.500 2.500v15M13.500 2.500v15M3 6h14M3 14h14" stroke-dasharray="1.500 1.500"/>',
+  iso: '<rect x="6" y="6" width="8" height="8"/><path d="M2 3h16M2 17h16" stroke-dasharray="2 2"/>', pin: '<path d="M3 3h14M10 17V7M6.500 10 10 6.500l3.500 3.500"/>', ok: '<path d="m4 10.500 4 4 8-9"/>', no: '<path d="m5 5 10 10M15 5 5 15"/>', one: '<rect x="6" y="4" width="8" height="12" fill="currentColor" fill-opacity=".25"/>', all: '<rect x="2" y="5" width="6" height="9"/><rect x="12" y="5" width="6" height="9"/><path d="M8 9.500h4"/>',
+  Left: '<path d="M3 4h14M3 8h9M3 12h14M3 16h9"/>', Centered: '<path d="M3 4h14M5.500 8h9M3 12h14M5.500 16h9"/>', Right: '<path d="M3 4h14M8 8h9M3 12h14M8 16h9"/>', Justified: '<path d="M3 4h14M3 8h14M3 12h14M3 16h14"/>',
+  first: '<path d="M8 4h9M3 8h14M3 12h14M3 16h14M2.500 2.500 5 4 2.500 5.500z"/>', left: '<path d="M8 4h9M8 8h9M8 12h9M8 16h9M2.500 7.500 5 10l-2.500 2.500z"/>', right: '<path d="M3 4h9M3 8h9M3 12h9M3 16h9M17.500 7.500 15 10l2.500 2.500z"/>', before: '<path d="M3 11h14M3 15h14M10 8V2.500M8 4.500l2-2 2 2"/>', after: '<path d="M3 5h14M3 9h14M10 12v5.500M8 15.500l2 2 2-2"/>', line: '<path d="M8 4h9M8 10h9M8 16h9M4 4v12M2.500 5.500 4 4l1.500 1.500M2.500 14.500 4 16l1.500-1.500"/>',
+  blank: '<rect x="5" y="2.500" width="10" height="15" stroke-dasharray="2 2"/>', enter: '<path d="M16 4v7H5M8 8l-3 3 3 3"/>', table: '<rect x="3" y="4" width="14" height="12"/><path d="M3 8h14M10 4v12M3 12h14"/>', float: '<rect x="3" y="4" width="14" height="12"/><path d="m4 15 4-5 3 3 2-2 4 4"/>', go: '<circle cx="10" cy="10" r="5"/><path d="M10 2v4M10 14v4M2 10h4M14 10h4"/>'
+};
+const ic = k => `<svg class="ic" viewBox="0 0 20 20" aria-hidden="true">${IC[k]}</svg>`;
+const S = { fold: "", mark: null, sty: null, fs: 10, full: false, scan: null, base: null, sel: 0, scope: "page", tab: "pages", busy: false, ask: false, margin: false, handlers: [], timer: 0 };
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const letter = i => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : "") + String.fromCharCode(65 + i % 26);
 const span = s => s.start === s.end ? "第 " + s.start + " 頁" : "第 " + s.start + "–" + s.end + " 頁";
 
-function say(t, warn) { const m = $("#msg"); m.hidden = !t; m.textContent = t || ""; m.className = warn ? "warn" : ""; }
+function say(t, warn) { const m = $("#msg"); m.hidden = !t; m.textContent = t || ""; m.className = warn ? "warn" : ""; if (t) window.scrollTo(0, 0); }
 
 async function go(fn, quiet) {
   if (S.busy) return;
@@ -33,26 +45,28 @@ function drawMap() {
   }).join("");
   drawAct();
 }
+const FOLDED = "章節收合時頁數會改變，請先按「全部展開」再使用這個功能。";
 function drawAct() {
   const a = $("#act"), s = S.scan, p = s && s.pages[S.sel - 1];
-  a.hidden = !p || S.tab !== "pages"; if (a.hidden) return;
+  a.hidden = !p || S.tab !== "pages" || !!S.fold; if (a.hidden) return;
   const q = s.sections[p.secs[0]], n = q.end - q.start + 1;
   const solo = n === 1, ori = q.orientation === "Landscape";
   const who = solo || S.scope === "page" ? "第 " + p.n + " 頁" : span(q);
   if (S.ask) {
-    a.innerHTML = `<h2>會一起改變 ${span(q)}</h2><p class="sub">這 ${n} 頁共用版面 ${letter(q.i)}。</p><div class="row"><button class="pri" data-a="yes">改這 ${n} 頁</button><button data-a="no">取消</button></div>`;
+    a.innerHTML = `<h2>會一起改變 ${span(q)}</h2><p class="sub">這 ${n} 頁共用版面 ${letter(q.i)}。</p><div class="row"><button class="pri" data-a="yes">${ic("ok")}改這 ${n} 頁</button><button data-a="no">${ic("no")}取消</button></div>`;
     return;
   }
   a.innerHTML = `<h2>第 ${p.n} 頁</h2><div class="sub">${solo ? "這頁已獨立，改版面不會影響別頁。" : "和" + span(q) + "共用版面 " + letter(q.i) + "。"}</div>` +
-    (solo ? "" : `<div class="seg"><button data-s="page" aria-pressed="${S.scope === "page"}">只改這頁</button><button data-s="layout" aria-pressed="${S.scope === "layout"}">改整個版面（${n} 頁）</button></div>`) +
+    (solo ? "" : `<div class="seg"><button data-s="page" aria-pressed="${S.scope === "page"}">${ic("one")}只改這頁</button><button data-s="layout" aria-pressed="${S.scope === "layout"}">${ic("all")}整個版面（${n} 頁）</button></div>`) +
     (S.margin
-      ? `<div class="m">${[["上", "top"], ["下", "bottom"], ["左", "left"], ["右", "right"]].map(([t, k]) => `<label class="f">${t}<input type="number" step="0.1" min="0" max="15" id="m-${k}" value="${cm(q[k])}"></label>`).join("")}</div><div class="sub">單位：公分</div><div class="row" style="margin-top:6px"><button class="pri" data-a="margin">套用到${who}</button><button data-a="mx">取消</button></div>`
-      : `<div class="row" style="margin-top:8px"><button data-a="ori">改成${ori ? "直式" : "橫式"}</button><button data-a="mo">改邊界</button>${solo ? "" : `<button data-a="iso">讓這頁獨立</button>`}${p.n < s.total ? `<button data-a="pin" title="這頁增減文字時，下一頁仍從同一段開始">固定下一頁開頭</button>` : ""}</div>`);
+      ? `<div class="m">${[["上", "top"], ["下", "bottom"], ["左", "left"], ["右", "right"]].map(([t, k]) => `<label class="f">${t}<input type="number" step="0.1" min="0" max="15" id="m-${k}" value="${cm(q[k])}"></label>`).join("")}</div><div class="sub">單位：公分</div><div class="row" style="margin-top:6px"><button class="pri" data-a="margin">${ic("ok")}套用到${who}</button><button data-a="mx">${ic("no")}取消</button></div>`
+      : `<div class="row" style="margin-top:8px"><button data-a="ori">${ic(ori ? "port" : "land")}改成${ori ? "直式" : "橫式"}</button><button data-a="mo">${ic("margin")}改邊界</button>${solo ? "" : `<button data-a="iso">${ic("iso")}讓這頁獨立</button>`}${p.n < s.total && !s.sections.some(x => x.end === p.n) ? `<button data-a="pin" title="這頁增減文字時，下一頁仍從同一段開始">${ic("pin")}固定下一頁開頭</button>` : ""}</div>`);
 }
 async function refresh(ctx) { S.scan = await E.scan(ctx); S.sel = Math.min(S.sel, S.scan.total); drawMap(); }
 
 /* 執行動作並回報影響 */
 async function act(done, fn, page) {
+  if (S.fold) return say(FOLDED, true);
   return go(async ctx => {
     const before = await E.scan(ctx);
     const r = await fn(ctx, before);
@@ -94,20 +108,21 @@ $("#act").onclick = e => {
     yes: () => { S.ask = false; const r = pending; pending = null; r && r(); }, no: () => { S.ask = false; pending = null; drawAct(); }
   })[b.dataset.a]();
 };
-$("#reload").onclick = () => { say(""); go(refresh); };
+$("#reload").onclick = () => { if (S.fold) return say(FOLDED, true); say(""); go(refresh); };
 $("#cutHere").onclick = () => go(async ctx => { ctx.document.getSelection().paragraphs.getFirst().insertBreak("SectionNext", "Before"); await ctx.sync(); say("已從這段分出新版面。可按 " + UNDO + " 復原。"); });
 
 /* ---------- 編輯提醒 ---------- */
 function touched() { clearTimeout(S.timer); S.timer = setTimeout(checkImpact, 2500); }
 async function checkImpact() {
-  if (!S.base) return; if (S.busy) return touched();
+  if (!S.base || S.fold) return; if (S.busy) return touched();
   await go(async ctx => {
     const before = S.base; await refresh(ctx);
     const c = E.compare(before, S.scan); S.base = S.scan;
-    if (c.level === "warn") say(c.text, true); else say(c.text);
+    if (c.level === "warn") say(c.text, true); else if (!c.same) say(c.text);
   }, true);
 }
 $("#watch").onchange = async e => {
+  if (e.target.checked && S.fold) { e.target.checked = false; return say(FOLDED, true); }
   if (e.target.checked) await go(async ctx => {
     await refresh(ctx); S.base = S.scan;
     const d = ctx.document;
@@ -146,17 +161,17 @@ function explain(p, fs) {
 }
 function drawPara(it) {
   if (!it.length) return; const p = it[0], fs = p.font.size || 12, many = it.length > 1;
-  const f = (t, id, v, u, st) => `<label class="f">${t}<input type="number" step="${st}" id="p-${id}" value="${v}" data-o="${v}"><span class="sub">${u}</span></label>`;
+  const f = (t, id, v, u, st) => `<label class="f"><span>${ic(id)}${t}</span><input type="number" step="${st}" id="p-${id}" value="${v}" data-o="${v}"><span class="sub">${u}</span></label>`;
   $("#para").innerHTML = `<h2>${many ? "選了 " + it.length + " 段" : "這一段"}</h2><div class="sub">${esc(p.text.trim().slice(0, 40) || "（空白段落）")}</div>
   <div class="card"><b>目前的樣子${many ? "（以第一段為準）" : ""}</b><ul>${explain(p, fs).map(x => "<li>" + x + "</li>").join("")}</ul><p class="sub" style="margin:8px 0 0">套用樣式：${esc(p.style || "多種")}</p></div>
-  <div class="card"><b>調整</b><div class="seg">${["Left", "Centered", "Right", "Justified"].map(a => `<button data-al="${a}" aria-pressed="${a === p.alignment}">${a === "Justified" ? "兩端" : AL[a]}</button>`).join("")}</div>
-  ${f("第一行縮排", "first", Math.round(p.firstLineIndent / fs * 10) / 10, "字", .5)}${f("整段左縮", "left", cm(p.leftIndent), "公分", .1)}${f("整段右縮", "right", cm(p.rightIndent), "公分", .1)}${f("與上一段間距", "before", p.spaceBefore, "點", 1)}${f("與下一段間距", "after", p.spaceAfter, "點", 1)}${f("行距", "line", Math.round(p.lineSpacing / 12 * 100) / 100, "倍", .05)}
-  <button class="pri" id="pApply">套用到${many ? "這 " + it.length + " 段" : "這一段"}</button><p class="sub" style="margin:8px 0 0">只改選取的段落，不會動到同樣式的其他段落。</p></div>`;
+  <div class="card"><b>調整</b><div class="seg">${["Left", "Centered", "Right", "Justified"].map(a => `<button data-al="${a}" aria-pressed="${a === p.alignment}">${ic(a)}${a === "Justified" ? "兩端" : AL[a]}</button>`).join("")}</div>
+  ${f("第一行縮排", "first", Math.round(p.firstLineIndent / fs * 10) / 10, "字", .5)}${f("整段左縮", "left", cm(p.leftIndent), "公分", .1)}${f("整段右縮", "right", cm(p.rightIndent), "公分", .1)}${f("段前間距", "before", p.spaceBefore, "點", 1)}${f("段後間距", "after", p.spaceAfter, "點", 1)}${f("行距", "line", Math.round(p.lineSpacing / 12 * 100) / 100, "倍", .05)}
+  <button class="pri" id="pApply">${ic("ok")}套用到${many ? "這 " + it.length + " 段" : "這一段"}</button><p class="sub" style="margin:8px 0 0">只改選取的段落，不會動到同樣式的其他段落。</p></div>`;
 }
 $("#para").onclick = e => {
-  const al = e.target.closest("[data-al]");
+  const al = e.target.closest("[data-al]"), ap = e.target.closest("#pApply");
   if (al) return $("#para").querySelectorAll("[data-al]").forEach(b => b.setAttribute("aria-pressed", b === al)), al.dataset.ch = "1";
-  if (e.target.id !== "pApply") return;
+  if (!ap) return;
   const v = {}; let bad = false;
   $("#para").querySelectorAll("input").forEach(i => { if (i.value === i.dataset.o) return; const x = parseFloat(i.value), k = i.id.slice(2); if (!isFinite(x) || (k === "line" && x <= 0) || (["before", "after"].includes(k) && x < 0)) bad = true; v[k] = x; });
   if (bad) return say("有欄位不是有效的數字，請檢查。", true);
@@ -173,7 +188,7 @@ $("#para").onclick = e => {
     });
     await ctx.sync();
   };
-  (S.full ? act("段落已更新。", write) : go(async c => { await write(c); say("段落已更新。"); })).then(readPara);
+  (S.full && !S.fold ? act("段落已更新。", write) : go(async c => { await write(c); say("段落已更新。"); })).then(readPara);
 };
 
 /* ---------- 檢查 ---------- */
@@ -185,26 +200,71 @@ const INFO = {
   float: i => ["浮動圖片：" + (i.name || "未命名"), "圖片不跟著文字走，改字時容易亂跳。可固定在文字之間，但圖片位置會改變。", "固定在文字裡"]
 };
 function drawIssues() {
-  $("#issues").innerHTML = found.length ? found.map((i, k) => { const [t, d, b] = INFO[i.type](i); return `<div class="card"><b>${esc(t)}</b><p class="sub">${d}</p><div class="row"><button data-fix="${k}">${b}</button><button data-go="${k}">帶我去看</button></div></div>`; }).join("") : `<div class="card">沒有發現會造成跑版的問題。</div>`;
+  $("#issues").innerHTML = found.length ? found.map((i, k) => { const [t, d, b] = INFO[i.type](i); return `<div class="card"><b>${ic(i.type)}${esc(t)}</b><p class="sub">${d}</p><div class="row"><button data-fix="${k}">${ic("ok")}${b}</button><button data-go="${k}">${ic("go")}帶我去看</button></div></div>`; }).join("") : `<div class="card">沒有發現會造成跑版的問題。</div>`;
 }
 const inspect = async ctx => { const r = await E.inspect(ctx); found = r.issues; S.scan = r.scan; drawMap(); drawIssues(); };
-$("#run").onclick = () => { say(""); go(inspect); };
+$("#run").onclick = () => { if (S.fold) return say(FOLDED, true); say(""); go(inspect); };
 $("#issues").onclick = e => {
-  const f = e.target.dataset.fix, g = e.target.dataset.go;
+  const b = e.target.closest("button"); if (!b) return;
+  const f = b.dataset.fix, g = b.dataset.go;
   if (g) go(ctx => E.locate(ctx, found[g]));
   if (f) act("已處理。", ctx => E.fix(ctx, found[f])).then(() => go(inspect));
 };
 
+/* ---------- 樣式清單 ---------- */
+async function readStyles() {
+  if (S.tab !== "style" || !S.full) return;
+  await go(async ctx => {
+    const r = await E.pageStyles(ctx);
+    if (S.mark !== null && S.sty && S.sty.page !== r.page) { await E.mark(ctx, r.page, null); S.mark = null; }
+    S.sty = r; drawStyles();
+  }, true);
+}
+function drawStyles() {
+  const r = S.sty; if (!r) return;
+  $("#styles").innerHTML = `<h2>第 ${r.page} 頁用了 ${r.list.length} 種樣式</h2><p class="sub">底色標出的是游標所在段落的樣式。點一下，可在文件上暫時標示這頁所有使用它的段落，再點一次取消。</p><div class="sty">` +
+    r.list.map((s, i) => `<button data-i="${i}" class="${s.name === r.current ? "cur" : ""}" aria-pressed="${S.mark === s.name}"><span class="n">${esc(s.name || "（混合樣式）")}</span><span class="c">${s.count} 段</span><span class="d">${esc([s.font || "字型不一", s.size ? s.size + " 點" : "大小不一", s.table ? "表格內" : ""].filter(Boolean).join("・"))}</span><span class="d">${esc(s.sample || "（空白段落）")}</span></button>`).join("") + "</div>";
+}
+$("#styles").onclick = e => {
+  const b = e.target.closest("[data-i]"); if (!b) return;
+  const s = S.sty.list[+b.dataset.i], on = S.mark !== s.name;
+  go(async ctx => { await E.mark(ctx, S.sty.page, on ? s.name : null); S.mark = on ? s.name : null; drawStyles(); });
+};
+
+/* ---------- 章節收合 ---------- */
+$("#fold").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return; const m = b.dataset.f;
+  go(async ctx => {
+    await E.fold(ctx, m); S.fold = m === "open" ? "" : m;
+    document.querySelectorAll("#fold button").forEach(x => x.setAttribute("aria-pressed", x.dataset.f === m && m !== "open"));
+    $("#foldnote").hidden = !S.fold; $("#map").hidden = !!S.fold;
+    if (S.fold) drawAct(); else { await refresh(ctx); if (S.base) S.base = S.scan; }
+    say(m === "open" ? "已展開全部章節。" : m === "shut" ? "已收合全部章節，內容都還在。" : "只展開游標所在的章節，其他已收合，內容都還在。");
+  });
+};
+
+/* ---------- 字級 ---------- */
+function setFs(n) {
+  S.fs = Math.max(9, Math.min(16, n)); document.documentElement.style.setProperty("--fs", S.fs); $("#fsv").textContent = S.fs;
+  try { localStorage.setItem("ph-fs", S.fs); } catch (e) { /* 無法記住字級時照常使用 */ }
+}
+$("#fs").onclick = e => { const b = e.target.closest("button"); if (b) setFs(S.fs + +b.dataset.d); };
+let fs0 = 10; try { fs0 = +localStorage.getItem("ph-fs") || 10; } catch (e) { /* 同上 */ }
+setFs(fs0); $("#ver").textContent = "版本 " + VER;
+document.querySelectorAll("[data-ic]").forEach(x => x.insertAdjacentHTML("afterbegin", ic(x.dataset.ic)));
+
 /* ---------- 啟動 ---------- */
 document.querySelector("nav").onclick = e => {
-  const t = e.target.dataset.t; if (!t) return; S.tab = t; say("");
+  const nb = e.target.closest("[data-t]"); if (!nb) return; const t = nb.dataset.t;
+  if (S.tab === "style" && t !== "style" && S.mark !== null) { S.mark = null; go(ctx => E.mark(ctx, 1, null), true); }
+  S.tab = t; say(""); window.scrollTo(0, 0);
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.t === t));
-  ["pages", "para", "check"].forEach(k => $("#t-" + k).hidden = k !== t); drawAct(); if (t === "para") readPara();
+  ["pages", "para", "style", "check"].forEach(k => $("#t-" + k).hidden = k !== t); drawAct(); if (t === "para") readPara(); if (t === "style") readStyles();
 };
 Office.onReady(info => {
   if (info.host !== "Word") return say("請從 Word 裡開啟這個面板。", true);
-  S.full = E.support().pages; $("#full").hidden = !S.full; $("#old").hidden = S.full;
-  if (!S.full) { $("#run").disabled = true; $("#issues").innerHTML = '<div class="card">這台 Word 的版本不支援檢查功能。</div>'; }
-  let t; Office.context.document.addHandlerAsync(Office.EventType.DocumentSelectionChanged, () => { clearTimeout(t); t = setTimeout(readPara, 400); });
+  const sup = E.support(); S.full = sup.pages; $("#fold").hidden = !sup.fold; $("#full").hidden = !S.full; $("#old").hidden = S.full;
+  if (!S.full) { $("#run").disabled = true; $("#styles").innerHTML = "<p class=sub>這台 Word 的版本不支援樣式清單。</p>"; $("#issues").innerHTML = '<div class="card">這台 Word 的版本不支援檢查功能。</div>'; }
+  let t; Office.context.document.addHandlerAsync(Office.EventType.DocumentSelectionChanged, () => { clearTimeout(t); t = setTimeout(() => { readPara(); readStyles(); }, 400); });
   if (S.full) go(refresh);
 });
