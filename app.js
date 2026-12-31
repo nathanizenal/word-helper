@@ -5,7 +5,7 @@ const COL = ["#6b3fa0", "#b37a00", "#9a63cc", "#8a6400", "#43257a", "#c98a00", "
 const SZ = { s: [44, 30], m: [64, 60], l: [118, 260], x: [320, 1600] };
 const CM = 28.3465, cm = pt => Math.round(pt / CM * 100) / 100;
 const UNDO = /Mac/.test(navigator.platform) ? "Cmd+Z" : "Ctrl+Z";
-const VER = "1.5";
+const VER = "1.5.1";
 /* 圖示：每個功能一個，線條風格一致 */
 const IC = {
   pages: '<rect x="3" y="3" width="9" height="12"/><path d="M8 18h9V7"/>', para: '<path d="M3 4h14M7 8h10M3 12h14M3 16h9"/>', style: '<path d="M4 16 9 4l5 12M6 12h6M15 16h3"/>', check: '<circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/>',
@@ -202,14 +202,16 @@ async function readPara() {
     await ctx.sync(); drawPara(ps.items);
   }, true);
 }
+const r1 = v => Math.round(v * 10) / 10;
 function explain(p, fs) {
   const r = [], ch = v => Math.round(v / fs * 10) / 10;
   r.push("文字" + (AL[p.alignment] || p.alignment) + "。");
   if (p.firstLineIndent > .5) r.push("第一行往內縮約 " + ch(p.firstLineIndent) + " 個字。");
   if (p.firstLineIndent < -.5) r.push("第一行凸出約 " + ch(-p.firstLineIndent) + " 個字，第二行起往內縮（常見於編號條列）。");
   if (p.leftIndent > .5) r.push("整段離左邊界 " + cm(p.leftIndent) + " 公分。");
+  if (p.leftIndent < -.5) r.push("整段凸出左邊界 " + cm(-p.leftIndent) + " 公分。");
   if (p.rightIndent > .5) r.push("整段離右邊界 " + cm(p.rightIndent) + " 公分。");
-  r.push(p.spaceBefore || p.spaceAfter ? "和上一段多隔 " + p.spaceBefore + " 點，和下一段多隔 " + p.spaceAfter + " 點。" : "和前後段落之間沒有額外間距。");
+  r.push(p.spaceBefore || p.spaceAfter ? "和上一段多隔 " + r1(p.spaceBefore) + " 點，和下一段多隔 " + r1(p.spaceAfter) + " 點。" : "和前後段落之間沒有額外間距。");
   r.push("行距約 " + Math.round(p.lineSpacing / 12 * 100) / 100 + " 倍。");
   if (p.isListItem) r.push("這段是編號或項目符號，縮排由清單控制。");
   if (p.tableNestingLevel) r.push("這段在表格裡，改間距會改變列高。");
@@ -221,7 +223,7 @@ function drawPara(it) {
   $("#para").innerHTML = `<h2>${many ? "選了 " + it.length + " 段" : "這一段"}</h2><div class="sub">${esc(p.text.trim().slice(0, 40) || "（空白段落）")}</div>
   <div class="card"><b>目前的樣子${many ? "（以第一段為準）" : ""}</b><ul>${explain(p, fs).map(x => "<li>" + x + "</li>").join("")}</ul><p class="sub" style="margin:8px 0 0">套用樣式：${esc(p.style || "多種")}</p></div>
   <div class="card"><b>調整</b><div class="seg">${["Left", "Centered", "Right", "Justified"].map(a => `<button data-al="${a}" aria-pressed="${a === p.alignment}">${ic(a)}${a === "Justified" ? "兩端" : AL[a]}</button>`).join("")}</div>
-  ${f("第一行縮排", "first", Math.round(p.firstLineIndent / fs * 10) / 10, "字", .5)}${f("整段左縮", "left", cm(p.leftIndent), "公分", .1)}${f("整段右縮", "right", cm(p.rightIndent), "公分", .1)}${f("段前間距", "before", p.spaceBefore, "點", 1)}${f("段後間距", "after", p.spaceAfter, "點", 1)}${f("行距", "line", Math.round(p.lineSpacing / 12 * 100) / 100, "倍", .05)}
+  ${f("第一行縮排", "first", Math.round(p.firstLineIndent / fs * 10) / 10, "字", .5)}${f("整段左縮", "left", cm(p.leftIndent), "公分", .1)}${f("整段右縮", "right", cm(p.rightIndent), "公分", .1)}${f("段前間距", "before", r1(p.spaceBefore), "點", 1)}${f("段後間距", "after", r1(p.spaceAfter), "點", 1)}${f("行距", "line", Math.round(p.lineSpacing / 12 * 100) / 100, "倍", .05)}
   <button class="pri" id="pApply">${ic("ok")}套用到${many ? "這 " + it.length + " 段" : "這一段"}</button><p class="sub" style="margin:8px 0 0">只改選取的段落，不會動到同樣式的其他段落。</p></div>`;
 }
 $("#para").onclick = e => {
