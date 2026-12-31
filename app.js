@@ -1,9 +1,11 @@
 /* Word 頁面助手：畫面 */
 const $ = s => document.querySelector(s), E = Engine;
-const COL = ["#2f7fb5", "#c4632d", "#4c8a4a", "#8a5aa8", "#b08a12", "#b0436a", "#3d8c8c", "#6b6f73"];
+const COL = ["#6b3fa0", "#b37a00", "#9a63cc", "#8a6400", "#43257a", "#c98a00", "#7d5ba6", "#6e5200"];   // 紫、黃交錯，相鄰版面一眼可分
+/* 縮圖大小：[長邊 px, 顯示字數]，字的大小固定 */
+const SZ = { s: [44, 30], m: [64, 60], l: [118, 260], x: [320, 1600] };
 const CM = 28.3465, cm = pt => Math.round(pt / CM * 100) / 100;
 const UNDO = /Mac/.test(navigator.platform) ? "Cmd+Z" : "Ctrl+Z";
-const VER = "1.4";
+const VER = "1.5";
 /* 圖示：每個功能一個，線條風格一致 */
 const IC = {
   pages: '<rect x="3" y="3" width="9" height="12"/><path d="M8 18h9V7"/>', para: '<path d="M3 4h14M7 8h10M3 12h14M3 16h9"/>', style: '<path d="M4 16 9 4l5 12M6 12h6M15 16h3"/>', check: '<circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/>',
@@ -12,11 +14,12 @@ const IC = {
   iso: '<rect x="6" y="6" width="8" height="8"/><path d="M2 3h16M2 17h16" stroke-dasharray="2 2"/>', pin: '<path d="M3 3h14M10 17V7M6.500 10 10 6.500l3.500 3.500"/>', ok: '<path d="m4 10.500 4 4 8-9"/>', no: '<path d="m5 5 10 10M15 5 5 15"/>', one: '<rect x="6" y="4" width="8" height="12" fill="currentColor" fill-opacity=".25"/>', all: '<rect x="2" y="5" width="6" height="9"/><rect x="12" y="5" width="6" height="9"/><path d="M8 9.500h4"/>',
   Left: '<path d="M3 4h14M3 8h9M3 12h14M3 16h9"/>', Centered: '<path d="M3 4h14M5.500 8h9M3 12h14M5.500 16h9"/>', Right: '<path d="M3 4h14M8 8h9M3 12h14M8 16h9"/>', Justified: '<path d="M3 4h14M3 8h14M3 12h14M3 16h14"/>',
   first: '<path d="M8 4h9M3 8h14M3 12h14M3 16h14M2.500 2.500 5 4 2.500 5.500z"/>', left: '<path d="M8 4h9M8 8h9M8 12h9M8 16h9M2.500 7.500 5 10l-2.500 2.500z"/>', right: '<path d="M3 4h9M3 8h9M3 12h9M3 16h9M17.500 7.500 15 10l2.500 2.500z"/>', before: '<path d="M3 11h14M3 15h14M10 8V2.500M8 4.500l2-2 2 2"/>', after: '<path d="M3 5h14M3 9h14M10 12v5.500M8 15.500l2 2 2-2"/>', line: '<path d="M8 4h9M8 10h9M8 16h9M4 4v12M2.500 5.500 4 4l1.500 1.500M2.500 14.500 4 16l1.500-1.500"/>',
+  twd: '<path d="M5 7h10l-5 7z" fill="currentColor"/>', twr: '<path d="M7 5v10l7-5z" fill="currentColor"/>',
   note: '<path d="M4 16l1-4 8.500-8.500 3 3L8 15z"/>', mpage: '<path d="M2 10h16" stroke-dasharray="3 2.500"/><path d="M5 3v3h10V3M5 17v-3h10v3"/>', msec: '<path d="M2 8h16M2 12h16"/><path d="M5 2v3h10V2M5 18v-3h10v3"/>', mcont: '<path d="M2 8h16M2 12h16" stroke-dasharray="3 2.500"/>',
   blank: '<rect x="5" y="2.500" width="10" height="15" stroke-dasharray="2 2"/>', enter: '<path d="M16 4v7H5M8 8l-3 3 3 3"/>', table: '<rect x="3" y="4" width="14" height="12"/><path d="M3 8h14M10 4v12M3 12h14"/>', float: '<rect x="3" y="4" width="14" height="12"/><path d="m4 15 4-5 3 3 2-2 4 4"/>', go: '<circle cx="10" cy="10" r="5"/><path d="M10 2v4M10 14v4M2 10h4M14 10h4"/>'
 };
 const ic = k => `<svg class="ic" viewBox="0 0 20 20" aria-hidden="true">${IC[k]}</svg>`;
-const S = { follow: true, hold: 0, noting: false, fold: "", mark: null, sty: null, fs: 10, full: false, scan: null, base: null, sel: 0, scope: "page", tab: "pages", busy: false, ask: false, margin: false, handlers: [], timer: 0 };
+const S = { size: "m", shut: new Set(), follow: true, hold: 0, noting: false, fold: "", mark: null, sty: null, fs: 10, full: false, scan: null, base: null, sel: 0, scope: "page", tab: "pages", busy: false, ask: false, margin: false, handlers: [], timer: 0 };
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const letter = i => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : "") + String.fromCharCode(65 + i % 26);
 const span = s => s.start === s.end ? "第 " + s.start + " 頁" : "第 " + s.start + "–" + s.end + " 頁";
@@ -36,15 +39,26 @@ async function go(fn, quiet) {
 /* ---------- 頁面 ---------- */
 function drawMap() {
   const s = S.scan; if (!s) return;
+  const seen = {};
   $("#map").innerHTML = s.sections.map(q => {
     const mine = s.pages.filter(p => p.secs[0] === q.i);
-    return `<div class="sec" style="--c:${COL[q.i % COL.length]}"><div class="sech"><b>版面 ${letter(q.i)}</b><span class="sub">${span(q)}・${q.orientation === "Landscape" ? "橫式" : "直式"}${q.cont ? "・與前一版面同頁" : ""}</span>${noteBtn(q)}</div><div class="pages">` +
+    // 用版面開頭的文字記住摺疊狀態，前面新增版面時才不會錯位
+    const t0 = (mine[0] ? mine[0].text : "").replace(/\s+/g, "").slice(0, 40); seen[t0] = (seen[t0] || 0) + 1; q.key = t0 + "#" + seen[t0];
+    const shut = S.shut.has(q.key);
+    return `<div class="sec" data-sec="${q.i}" style="--c:${COL[q.i % COL.length]}"><div class="sech"><button class="tw" data-tw="${q.i}" aria-expanded="${!shut}" title="${shut ? "展開" : "摺疊"}這個版面">${ic(shut ? "twr" : "twd")}<b>版面 ${letter(q.i)}</b></button><span class="sub">${span(q)}・${q.orientation === "Landscape" ? "橫式" : "直式"}${q.cont ? "・與前一版面同頁" : ""}</span>${noteBtn(q)}</div><div class="pages"${shut ? " hidden" : ""}>` +
       mine.map(p => {
-        const k = 58 / Math.max(p.w, p.h) * 1.1, t = p.text.replace(/\s+/g, " ").trim().slice(0, 60);
+        const [px, len] = SZ[S.size], k = Math.min(px / Math.max(p.w, p.h), 225 / p.w), t = p.text.replace(/\s+/g, " ").trim().slice(0, len);
         return `<div class="pgw"><button class="pg${p.blank ? " blank" : ""}" data-n="${p.n}" aria-pressed="${p.n === S.sel}" aria-label="第 ${p.n} 頁"><span class="sheet" style="width:${p.w * k | 0}px;height:${p.h * k | 0}px">${p.blank ? "空白頁" : esc(t)}</span>${p.n}</button><span class="mk">${(p.marks || []).map(m => `<button data-mt="${m.t}" data-mk="${m.k}" title="${MK[m.t]}，點一下跳過去" aria-label="第 ${p.n} 頁的${MK[m.t]}">${ic("m" + m.t)}</button>`).join("")}</span></div>`;
       }).join("") + "</div></div>";
   }).join("") + (s.orphans || []).map(o => `<div class="card"><b>找不到版面的備註</b><p>${esc(o.text)}</p><p class="sub">原本所在的段落已被刪除。</p><button data-drop="${o.id}">${ic("no")}刪除這則備註</button></div>`).join("");
-  drawAct();
+  markSec(); drawAct();
+}
+/* 目前頁所在的版面標題加底色，摺疊時也看得出來 */
+function markSec() {
+  const p = S.scan && S.scan.pages[S.sel - 1];
+  document.querySelectorAll(".sec").forEach(x => x.classList.toggle("on", !!p && +x.dataset.sec === p.secs[0]));
+  const a = $("#shutall"), all = S.scan && S.scan.sections.every(q => S.shut.has(q.key));
+  a.innerHTML = ic(all ? "twr" : "twd") + (all ? "展開全部版面" : "摺疊全部版面"); a.dataset.all = all ? "1" : "";
 }
 const MK = { page: "分頁符號", sec: "分節符號（下一頁）", cont: "分節符號（同頁接續）" };
 const noteBtn = q => q.notes ? `<button class="nb${q.note ? " has" : ""}" data-note="${q.i}" title="${q.note ? "修改備註" : "加備註"}">${ic("note")}<span>${q.note ? esc(q.note) : "加備註"}</span></button>` : "";
@@ -63,14 +77,15 @@ function editNote(b) {
 }
 function pick(n) {
   if (n !== S.sel) { S.sel = n; S.scope = "page"; }
-  document.querySelectorAll(".pg").forEach(x => x.setAttribute("aria-pressed", +x.dataset.n === n)); drawAct();
+  document.querySelectorAll(".pg").forEach(x => x.setAttribute("aria-pressed", +x.dataset.n === n)); markSec(); drawAct();
 }
 /* 在文件上點一下，面板跟著跳到那一頁 */
 async function followCursor() {
   if (S.tab !== "pages" || !S.full || !S.follow || S.fold || S.ask || S.margin || S.noting || !S.scan || Date.now() < S.hold) return;
   await go(async ctx => {
     const n = await E.cursorPage(ctx); if (n > S.scan.total) await refresh(ctx);
-    pick(n); const b = document.querySelector(`.pg[data-n="${n}"]`); if (!b) return;
+    pick(n); let b = document.querySelector(`.pg[data-n="${n}"]`); if (!b) return;
+    if (b.closest("[hidden]")) b = b.closest(".sec").querySelector(".sech");
     b.style.scrollMarginTop = $("#top").offsetHeight + 8 + "px"; b.style.scrollMarginBottom = $("#act").offsetHeight + 8 + "px";
     b.scrollIntoView({ block: "nearest" });
   }, true);
@@ -121,13 +136,15 @@ function layout(v, done) {
   if (scope === "layout" && q.end > q.start) { pending = run; S.ask = true; drawAct(); } else run();
 }
 $("#map").onclick = e => {
+  const tw = e.target.closest("[data-tw]");
+  if (tw) { const k = S.scan.sections[+tw.dataset.tw].key; S.shut.has(k) ? S.shut.delete(k) : S.shut.add(k); return drawMap(); }
   const m = e.target.closest("[data-mt]"), nb = e.target.closest("[data-note]"), dr = e.target.closest("[data-drop]");
   if (m) return go(ctx => E.gotoBreak(ctx, S.scan, m.dataset.mt, +m.dataset.mk));
   if (nb) return editNote(nb);
   if (dr) return go(async ctx => { await E.dropNote(ctx, dr.dataset.drop); await refresh(ctx); });
   const b = e.target.closest(".pg"); if (!b) return;
   S.hold = Date.now() + 1500; S.sel = +b.dataset.n; S.ask = S.margin = false; S.scope = "page";
-  document.querySelectorAll(".pg").forEach(x => x.setAttribute("aria-pressed", x === b)); drawAct();
+  document.querySelectorAll(".pg").forEach(x => x.setAttribute("aria-pressed", x === b)); markSec(); drawAct();
   go(async ctx => { (await E.pageObj(ctx, S.sel)).getRange("Start").select("Start"); await ctx.sync(); }, true);
 };
 $("#act").onclick = e => {
@@ -276,11 +293,20 @@ $("#fold").onclick = e => {
   go(async ctx => {
     await E.fold(ctx, m); S.fold = m === "open" ? "" : m;
     document.querySelectorAll("#fold button").forEach(x => x.setAttribute("aria-pressed", x.dataset.f === m && m !== "open"));
-    $("#foldnote").hidden = !S.fold; $("#map").hidden = !!S.fold;
+    $("#foldnote").hidden = !S.fold; $("#view").hidden = !!S.fold; $("#map").hidden = !!S.fold;
     if (S.fold) drawAct(); else { await refresh(ctx); if (S.base) S.base = S.scan; }
     say(m === "open" ? "已展開全部章節。" : m === "shut" ? "已收合全部章節，內容都還在。" : "只展開游標所在的章節，其他已收合，內容都還在。");
   }).then(readStyles);
 };
+
+/* ---------- 縮圖大小、全部摺疊 ---------- */
+function setSize(k) {
+  S.size = SZ[k] ? k : "m"; document.querySelectorAll("#size button").forEach(b => b.setAttribute("aria-pressed", b.dataset.z === S.size));
+  try { localStorage.setItem("ph-size", S.size); } catch (e) { /* 無法記住時照常使用 */ }
+  drawMap();
+}
+$("#size").onclick = e => { const b = e.target.closest("button"); if (b) setSize(b.dataset.z); };
+$("#shutall").onclick = e => { if (!S.scan) return; const open = e.currentTarget.dataset.all; S.shut = new Set(open ? [] : S.scan.sections.map(q => q.key)); drawMap(); };
 
 /* ---------- 字級 ---------- */
 function setFs(n) {
@@ -289,7 +315,9 @@ function setFs(n) {
 }
 $("#fs").onclick = e => { const b = e.target.closest("button"); if (b) setFs(S.fs + +b.dataset.d); };
 let fs0 = 10; try { fs0 = +localStorage.getItem("ph-fs") || 10; } catch (e) { /* 同上 */ }
-setFs(fs0); $("#ver").textContent = "版本 " + VER;
+setFs(fs0);
+let sz0 = "m"; try { sz0 = localStorage.getItem("ph-size") || "m"; } catch (e) { /* 同上 */ }
+setSize(sz0); $("#ver").textContent = "版本 " + VER;
 document.querySelectorAll("[data-ic]").forEach(x => x.insertAdjacentHTML("afterbegin", ic(x.dataset.ic)));
 
 /* ---------- 啟動 ---------- */

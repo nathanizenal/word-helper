@@ -3,7 +3,7 @@
 <title>Word 頁面助手</title>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <style>
-:root{--fs:10;--bg:#f4f4f2;--panel:#fff;--ink:#24282b;--sub:#555d62;--line:#d5d8d8;--act:#1f5f8b;--sel:#dce9f2;--warn:#8a4b00;--warnbg:#fff1dc;--okbg:#e4f1e8;--ok:#1d5a34;--hl:#fff2a8}
+:root{--fs:10;--bg:#f7f5fa;--panel:#fff;--ink:#2a2136;--sub:#625872;--line:#dcd5e6;--act:#5b2a91;--sel:#ebe0f7;--warn:#6b4a00;--warnbg:#fff0bd;--okbg:#ebe0f7;--ok:#4a2178;--hl:#ffe066;--gold:#ffc928}
 html{font-size:calc(var(--fs)*1px)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 "Microsoft JhengHei UI","PingFang TC",system-ui,sans-serif}
@@ -18,7 +18,7 @@ b .ic,span>.ic{margin-right:.4rem}
 #top{position:sticky;top:0;z-index:3;background:var(--panel);border-bottom:1px solid var(--line)}
 nav{display:flex}
 nav button{flex:1;border:0;border-bottom:3px solid transparent;border-radius:0;padding:.7rem .2rem .4rem;background:none}
-nav button[aria-selected=true]{border-color:var(--act);font-weight:700}
+nav button[aria-selected=true]{border-color:var(--gold);color:var(--act);font-weight:700}
 #fold{display:flex;gap:.4rem;padding:.4rem .8rem;border-top:1px solid var(--line)}
 #fold button{flex:1;padding:.3rem .2rem}
 #fold button[aria-pressed=true]{background:var(--sel);border-color:var(--act);font-weight:700}
@@ -31,19 +31,23 @@ main{padding:1rem}
 .sub{color:var(--sub)}
 h2{font-size:1.2rem;margin:0 0 .3rem}
 .sec{margin-top:1.2rem}
-.sech{display:flex;gap:.7rem;align-items:baseline;border-left:5px solid var(--c);padding-left:.7rem;margin-bottom:.7rem}
+.sech{display:flex;gap:.2rem .7rem;align-items:center;border-left:5px solid var(--c);padding-left:.7rem;margin-bottom:.7rem}
 .pages{display:flex;flex-wrap:wrap;gap:.8rem .2rem}
 .pgw{display:flex;align-items:flex-start;gap:2px}
 .mk{display:flex;flex-direction:column;gap:2px;width:20px}
 .mk button{padding:1px;border-color:transparent;background:none;color:var(--c)}.mk .ic{width:16px;height:16px}
 .lg{display:flex;gap:1.2rem;margin-top:.5rem}.lg .ic{margin-right:.3rem}
 .sech{flex-wrap:wrap}
+.tw{border:0;background:none;padding:.1rem .3rem .1rem 0;gap:.1rem}.tw .ic{color:var(--c)}
+.sec.on .sech{background:linear-gradient(90deg,#fff0bd,transparent)}
+#view{margin-top:.7rem}#view .row{justify-content:space-between}
+#size{margin:0;flex:1}#shutall{border:0;background:none;padding:.3rem 0;color:var(--act)}
 .nb{border:0;background:none;padding:.1rem .3rem;color:var(--sub);max-width:100%;text-align:left}.nb .ic{width:1.2rem;height:1.2rem}
 .nb.has{background:var(--hl);color:var(--ink)}
 .ni{flex:1 1 100%;padding:.3rem .5rem;border:1px solid var(--act);border-radius:4px;background:#fff}
-.pg{display:block;padding:0;border:0;background:none;width:66px;text-align:center}
+.pg{display:block;padding:0;border:0;background:none;text-align:center}
 .sheet{display:block;margin:0 auto 2px;background:#fff;border:1px solid var(--line);border-top:4px solid var(--c);overflow:hidden;font-size:8px;line-height:1.35;text-align:left;padding:4px;color:#555;word-break:break-all}
-.pg[aria-pressed=true] .sheet{outline:3px solid var(--act);outline-offset:1px}
+.pg[aria-pressed=true] .sheet{outline:3px solid var(--gold);outline-offset:1px}
 .pg[aria-pressed=true]{font-weight:700}
 .blank .sheet{border-style:dashed;border-top-style:solid}
 #act{position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:.8rem 1rem}
@@ -75,6 +79,7 @@ footer button{padding:0 .7rem}
   <div id="full">
     <div class="row"><button id="reload" data-ic="reload">重新讀取</button><label class="grow"><input type="checkbox" id="watch"> 編輯時提醒我影響了哪些頁</label></div>
     <div class="row" style="margin-top:.4rem"><label class="grow"><input type="checkbox" id="follow" checked> 點文件時，面板跟著跳到那一頁</label></div>
+    <div id="view"><div class="row"><span>縮圖</span><div class="seg" id="size" role="group" aria-label="縮圖大小"><button data-z="s">小</button><button data-z="m">中</button><button data-z="l">大</button><button data-z="x">特大</button></div><button id="shutall"></button></div></div>
     <div class="sub lg"><span data-ic="mpage">分頁符號</span><span data-ic="msec">分節符號</span></div>
     <p id="foldnote" class="sub" hidden>章節收合中，頁面清單先暫停。按「全部展開」就會恢復。</p>
     <div id="map"></div>
@@ -84,7 +89,7 @@ footer button{padding:0 .7rem}
 <section id="t-style" hidden><div id="styles"><p class="sub">把游標放在文件裡的任一頁。</p></div></section>
 <section id="t-check" hidden><button class="pri" id="run" data-ic="check">檢查整份文件</button><p class="sub">找出空白頁、用 Enter 硬推換頁、會亂跳的圖片和跨頁表格。檢查不會更動文件。</p><div id="issues"></div></section>
 </main>
-<footer><span id="ver"></span><span id="fs">字級 <button data-d="-1" aria-label="縮小字級">－</button> <span id="fsv"></span> <button data-d="1" aria-label="放大字級">＋</button></span></footer>
+<footer><span><img src="icon-32.png?v=1.5" alt="" width="16" height="16" style="vertical-align:-3px"> <span id="ver"></span></span><span id="fs">字級 <button data-d="-1" aria-label="縮小字級">－</button> <span id="fsv"></span> <button data-d="1" aria-label="放大字級">＋</button></span></footer>
 <div id="act" hidden></div>
-<script src="engine.js?v=1.4"></script><script src="app.js?v=1.4"></script>
+<script src="engine.js?v=1.5"></script><script src="app.js?v=1.5"></script>
 </body></html>
