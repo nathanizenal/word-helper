@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s), E = Engine;
 const COL = ["#2f7fb5", "#c4632d", "#4c8a4a", "#8a5aa8", "#b08a12", "#b0436a", "#3d8c8c", "#6b6f73"];
 const CM = 28.3465, cm = pt => Math.round(pt / CM * 100) / 100;
 const UNDO = /Mac/.test(navigator.platform) ? "Cmd+Z" : "Ctrl+Z";
-const VER = "1.2";
+const VER = "1.3";
 /* 圖示：每個功能一個，線條風格一致 */
 const IC = {
   pages: '<rect x="3" y="3" width="9" height="12"/><path d="M8 18h9V7"/>', para: '<path d="M3 4h14M7 8h10M3 12h14M3 16h9"/>', style: '<path d="M4 16 9 4l5 12M6 12h6M15 16h3"/>', check: '<circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/>',
@@ -74,7 +74,7 @@ async function act(done, fn, page) {
     await refresh(ctx);
     const c = E.compare(before, S.scan, page);
     const nb = S.scan.pages.filter(p => p.blank).length - before.pages.filter(p => p.blank).length;
-    say(done + "\n" + c.text + (nb > 0 ? "\n多出 " + nb + " 個空白頁，可到「檢查」清除。" : "") + "\n不滿意可按 " + UNDO + " 復原（可能要按幾次）。", c.level === "warn" || nb > 0);
+    say(done + (r && r.note ? "\n" + r.note : "") + "\n" + c.text + (nb > 0 ? "\n多出 " + nb + " 個空白頁，可到「檢查」清除。" : "") + "\n不滿意可按 " + UNDO + " 復原（可能要按幾次）。", c.level === "warn" || nb > 0);
     if (S.base) S.base = S.scan;
   });
 }
@@ -240,7 +240,7 @@ $("#fold").onclick = e => {
     $("#foldnote").hidden = !S.fold; $("#map").hidden = !!S.fold;
     if (S.fold) drawAct(); else { await refresh(ctx); if (S.base) S.base = S.scan; }
     say(m === "open" ? "已展開全部章節。" : m === "shut" ? "已收合全部章節，內容都還在。" : "只展開游標所在的章節，其他已收合，內容都還在。");
-  });
+  }).then(readStyles);
 };
 
 /* ---------- 字級 ---------- */

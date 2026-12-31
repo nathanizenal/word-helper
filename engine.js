@@ -126,7 +126,14 @@
     if (last.end === n || /\f\s*$/.test(s.pages[n - 1].text)) return { already: true };
     (await anchor(ctx, n + 1)).put("Page");
     await ctx.sync();
-    return { already: false };
+    // 分頁符號自己佔一行；這頁剛好全滿時會擠出空白頁，改用不佔行的分節符號
+    const t = await scan(ctx);
+    const spill = t.pages.filter(p => p.blank).length > s.pages.filter(p => p.blank).length && t.pages[n] && t.pages[n].blank;
+    if (!spill) return { already: false };
+    await removeBlank(ctx, n + 1);
+    (await anchor(ctx, n + 1)).put(SEC);
+    await ctx.sync();
+    return { already: false, note: "這頁已經全滿，所以改用分節來固定，前後會成為兩個版面，設定相同。" };
   }
 
   async function removeBlank(ctx, n) {
@@ -150,6 +157,14 @@
     await ctx.sync();
     const gone = async () => { const t = await scan(ctx); return t.pages.filter(p => p.blank).length < s.pages.filter(p => p.blank).length; };
     if (await gone()) return;
+    // 前一段若以手動分頁符號結尾，空白頁就是它推出來的
+    try {
+      const f = (await pageObj(ctx, n)).getRange().paragraphs.getFirst().getPreviousOrNullObject(); f.load("text"); await ctx.sync();
+      if (!f.isNullObject) {
+        const m = f.search("^m"); m.load("items"); await ctx.sync();
+        if (m.items.length) { m.items[m.items.length - 1].delete(); await ctx.sync(); if (await gone()) return; }
+      }
+    } catch (e) { if (e instanceof Stop) throw e; /* 此版 Word 不支援搜尋分頁符號，改用下一個方法 */ }
     // 刪不掉的那一段縮到最小，並收掉前一段的段後間距
     const rest = (await pageObj(ctx, n)).getRange().paragraphs;
     rest.load("items/text,items/tableNestingLevel"); await ctx.sync();
@@ -161,7 +176,7 @@
       await ctx.sync();
       if (await gone()) return;
     }
-    throw new Stop("第 " + n + " 頁沒有清掉：前一頁已經全滿，放不下最後的分隔符號。把前一頁刪掉一行字，空白頁就會消失。");
+    throw new Stop("第 " + n + " 頁還是空白頁。可能是前一頁全滿，或前面有手動分頁符號。請把游標放在空白頁最上方按 Backspace，或把前一頁刪掉一行字。");
   }
 
   /* 找出會造成亂跳的原因 */
@@ -271,6 +286,7 @@
     if (!ps.items.some(p => head(p) && !isBlank(p.text)))
       throw new Stop("這份文件沒有使用「標題」樣式，Word 不知道章節從哪裡開始，所以無法收合。請先把章節名稱套用「標題 1」「標題 2」等樣式。");
     view.collapseAllHeadings(); await ctx.sync();
+    if (mode === "shut") { ctx.document.getSelection().select("Start"); await ctx.sync(); }  // 捲回看得到標題的位置
     if (mode === "here") {
       // 選取被收合的內文時，Word 會自動展開它所在的章節
       if (head(cur) && !next.isNullObject && !head(next)) { next.select("Start"); await ctx.sync(); }
