@@ -367,18 +367,29 @@
     if (part) part.setXml(x); else ctx.document.customXmlParts.add(x);
     return ctx.sync();
   }
-  async function notes(ctx, s) {
-    const { map } = await readNotes(ctx), left = new Set(Object.keys(map));
-    s.sections.forEach(q => { q.notes = []; q.note = ""; }); s.orphans = [];
-    if (!left.size) return;
-    const c = ctx.document.sections; c.load("items"); await ctx.sync();
-    const b = c.items.map(q => q.body.getRange().getBookmarks(true, false)); await ctx.sync();
-    b.forEach((r, i) => {
-      const q = s.sections[i]; if (!q) return;
-      q.notes = r.value.filter(n => BM.test(n) && left.has(n)); q.notes.forEach(n => left.delete(n));
-      q.note = q.notes.map(n => map[n]).join("；");
+  /* 每則備註屬於哪一節。交界處的書籤會同時碰到前後兩節，所以比對書籤「起點」；仍分不出時取後面那節（備註都掛在節的開頭） */
+  async function owners(ctx, c, ids) {
+    const bm = ids.map(id => { const r = ctx.document.getBookmarkRangeOrNullObject(id); r.load("isEmpty"); return r; });
+    await ctx.sync();
+    const rel = bm.map(r => r.isNullObject ? null : c.items.map(q => r.getRange("Start").compareLocationWith(q.body.getRange())));
+    await ctx.sync();
+    const rank = { InsideStart: 3, Equal: 3, Inside: 3, ContainsStart: 3, InsideEnd: 1, AdjacentAfter: 1, AdjacentBefore: 2 }, out = {};
+    ids.forEach((id, k) => {
+      if (!rel[k]) return;
+      let best = 0, at = -1;
+      rel[k].forEach((v, i) => { const n = rank[v.value] || 0; if (n && n >= best) { best = n; at = i; } });
+      if (at >= 0) out[id] = at;
     });
-    s.orphans = [...left].map(id => ({ id, text: map[id] }));
+    return out;
+  }
+  async function notes(ctx, s) {
+    const { map } = await readNotes(ctx), ids = Object.keys(map);
+    s.sections.forEach(q => { q.notes = []; q.note = ""; }); s.orphans = [];
+    if (!ids.length) return;
+    const c = ctx.document.sections; c.load("items"); await ctx.sync();
+    const own = await owners(ctx, c, ids);
+    ids.forEach(id => { const q = s.sections[own[id]]; if (q) q.notes.push(id); else s.orphans.push({ id, text: map[id] }); });
+    s.sections.forEach(q => { q.note = q.notes.map(n => map[n]).join("；"); });
   }
   async function setNote(ctx, s, i, text) {
     const c = ctx.document.sections; c.load("items"); await ctx.sync();
@@ -386,8 +397,16 @@
     const { part, map } = await readNotes(ctx), ids = s.sections[i].notes.slice();
     let id = ids.shift();
     if (text && !id) {
-      id = "_PHN" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
-      c.items[i].body.paragraphs.getFirst().getRange("Content").insertBookmark(id); await ctx.sync();
+      const ps = c.items[i].body.paragraphs; ps.load("items/text"); await ctx.sync();
+      // 空白段落的書籤沒有長度，容易落在兩節交界，所以優先掛在有文字的段落；掛完再確認位置正確
+      const cand = [...ps.items.filter(p => !isBlank(p.text)).slice(0, 4), ps.items[0]].filter(Boolean);
+      for (const p of cand) {
+        const t = "_PHN" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+        p.getRange("Content").insertBookmark(t); await ctx.sync();
+        if ((await owners(ctx, c, [t]))[t] === i) { id = t; break; }
+        ctx.document.deleteBookmark(t); await ctx.sync();
+      }
+      if (!id) throw new Stop("這個版面找不到可以掛備註的段落，所以沒有加上備註。請在這個版面加一行文字再試。");
     }
     const kill = ids; if (text) map[id] = text; else if (id) kill.push(id);
     kill.forEach(k => { delete map[k]; ctx.document.deleteBookmark(k); });

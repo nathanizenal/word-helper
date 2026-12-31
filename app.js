@@ -5,7 +5,7 @@ const COL = ["#6b3fa0", "#b37a00", "#9a63cc", "#8a6400", "#43257a", "#c98a00", "
 const SZ = { s: [44, 30], m: [64, 60], l: [118, 260], x: [320, 1600] };
 const CM = 28.3465, cm = pt => Math.round(pt / CM * 100) / 100;
 const UNDO = /Mac/.test(navigator.platform) ? "Cmd+Z" : "Ctrl+Z";
-const VER = "1.5.2";
+const VER = "1.5.3";
 /* 圖示：每個功能一個，線條風格一致 */
 const IC = {
   pages: '<rect x="3" y="3" width="9" height="12"/><path d="M8 18h9V7"/>', para: '<path d="M3 4h14M7 8h10M3 12h14M3 16h9"/>', style: '<path d="M4 16 9 4l5 12M6 12h6M15 16h3"/>', check: '<circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/>',
